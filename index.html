@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sara Voice Assistant</title>
+    <style>
+        :root {
+            --primary: #6C63FF;
+            --bg: #121212;
+            --surface: #1E1E1E;
+            --text: #FFFFFF;
+            --text-sec: #AAAAAA;
+            --accent: #00E5FF;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* AI Visualization Circle */
+        .ai-circle-container {
+            position: relative;
+            width: 200px;
+            height: 200px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 40px;
+        }
+
+        .ai-circle {
+            width: 120px;
+            height: 120px;
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            border-radius: 50%;
+            box-shadow: 0 0 30px rgba(108, 99, 255, 0.4);
+            transition: all 0.3s ease;
+            z-index: 2;
+        }
+
+        .ripple {
+            position: absolute;
+            border-radius: 50%;
+            border: 2px solid var(--primary);
+            opacity: 0;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 120px;
+            height: 120px;
+        }
+
+        /* Animations for Listening State */
+        .listening .ai-circle {
+            transform: scale(1.1);
+            box-shadow: 0 0 60px rgba(0, 229, 255, 0.6);
+        }
+
+        .listening .ripple {
+            animation: ripple-anim 2s infinite;
+        }
+
+        .listening .ripple:nth-child(2) { animation-delay: 0.5s; }
+        .listening .ripple:nth-child(3) { animation-delay: 1s; }
+
+        @keyframes ripple-anim {
+            0% { width: 120px; height: 120px; opacity: 0.8; border-width: 4px; }
+            100% { width: 300px; height: 300px; opacity: 0; border-width: 0px; }
+        }
+
+        /* UI Elements */
+        h1 { font-size: 2.5rem; margin: 0; letter-spacing: 2px; }
+        p#status { color: var(--text-sec); font-size: 1.1rem; margin-top: 10px; min-height: 24px; }
+
+        .chat-box {
+            width: 90%;
+            max-width: 600px;
+            height: 150px;
+            background: var(--surface);
+            border-radius: 15px;
+            padding: 20px;
+            margin-top: 30px;
+            overflow-y: auto;
+            border: 1px solid #333;
+            display: flex;
+            flex-direction: column-reverse; /* Newest at bottom */
+        }
+
+        .msg { margin: 5px 0; padding: 8px 12px; border-radius: 8px; max-width: 80%; font-size: 0.95rem; }
+        .msg.user { background: #333; align-self: flex-end; color: #ddd; }
+        .msg.sara { background: rgba(108, 99, 255, 0.2); align-self: flex-start; border-left: 3px solid var(--primary); }
+
+        .controls { margin-top: 30px; display: flex; gap: 20px; }
+        
+        button {
+            padding: 12px 30px;
+            border: none;
+            border-radius: 30px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: transform 0.2s, background 0.2s;
+        }
+
+        #btn-start { background: var(--primary); color: white; }
+        #btn-stop { background: #CF6679; color: black; display: none; }
+        
+        button:hover { transform: scale(1.05); }
+        button:active { transform: scale(0.95); }
+
+    </style>
+</head>
+<body>
+
+    <div class="ai-circle-container" id="visualizer">
+        <div class="ripple"></div>
+        <div class="ripple"></div>
+        <div class="ripple"></div>
+        <div class="ai-circle"></div>
+    </div>
+
+    <h1>SARA</h1>
+    <p id="status">Tap Start to activate AI</p>
+
+    <div class="chat-box" id="chatBox">
+        <div class="msg sara">Hello! I am Sara. How can I help you?</div>
+    </div>
+
+    <div class="controls">
+        <button id="btn-start" onclick="startSara()">Start Listening</button>
+        <button id="btn-stop" onclick="stopSara()">Stop</button>
+    </div>
+
+    <script>
+        // --- CONFIGURATION ---
+        const config = {
+            name: "Sara",
+            lang: "en-IN", // Hindi/English mix support
+            voiceRate: 1.0,
+            voicePitch: 1.1
+        };
+
+        // --- CORE VARIABLES ---
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const visualizer = document.getElementById('visualizer');
+        const statusText = document.getElementById('status');
+        const chatBox = document.getElementById('chatBox');
+        const btnStart = document.getElementById('btn-start');
+        const btnStop = document.getElementById('btn-stop');
+
+        let recognition;
+        let isListening = false;
+        let synth = window.speechSynthesis;
+
+        // --- INITIALIZATION ---
+        if (!SpeechRecognition) {
+            alert("Sorry, your browser does not support Voice Recognition. Please use Google Chrome.");
+            statusText.innerText = "Browser not supported";
+            btnStart.disabled = true;
+        } else {
+            recognition = new SpeechRecognition();
+            recognition.continuous = true; // Keep listening
+            recognition.interimResults = false;
+            recognition.lang = config.lang;
+
+            recognition.onstart = () => {
+                isListening = true;
+                visualizer.classList.add('listening');
+                statusText.innerText = "Sara is listening...";
+                btnStart.style.display = 'none';
+                btnStop.style.display = 'inline-block';
+            };
+
+            recognition.onend = () => {
+                // Auto-restart if we didn't manually stop it
+                if (isListening) {
+                    try { recognition.start(); } catch(e){}
+                } else {
+                    visualizer.classList.remove('listening');
+                    statusText.innerText = "Sara is sleeping";
+                    btnStart.style.display = 'inline-block';
+                    btnStop.style.display = 'none';
+                }
+            };
+
+            recognition.onresult = (event) => {
+                const transcript = event.results[event.results.length - 1][0].transcript.trim();
+                processCommand(transcript);
+            };
+
+            recognition.onerror = (event) => {
+                console.error("Speech Error:", event.error);
+                if(event.error === 'not-allowed') {
+                    isListening = false;
+                    statusText.innerText = "Microphone access denied";
+                }
+            };
+        }
+
+        // --- CONTROLS ---
+        function startSara() {
+            // Needed to "unlock" audio context on browsers
+            speak("I am ready."); 
+            isListening = true;
+            recognition.start();
+        }
+
+        function stopSara() {
+            isListening = false;
+            recognition.stop();
+            speak("Goodbye.");
+        }
+
+        // --- CORE LOGIC (NLP) ---
+        function processCommand(rawText) {
+            const text = rawText.toLowerCase();
+            addChat(rawText, 'user');
+
+            // 1. Wake Word Check (Optional in continuous mode, but good for focus)
+            // We process everything for this demo to make it responsive
+            
+            let response = "";
+            let action = null;
+
+            // --- COMMAND MATCHING ---
+            
+            // GREETINGS
+            if (text.includes("hello") || text.includes("hey sara")) {
+                response = "Hello! What can I do for you today?";
+            }
+            
+            // OPEN WEBSITES (Simulating App Launch)
+            else if (text.startsWith("open")) {
+                const app = text.replace("open", "").trim();
+                response = `Opening ${app}`;
+                
+                if (app.includes("youtube")) action = () => window.open("https://www.youtube.com");
+                else if (app.includes("google")) action = () => window.open("https://www.google.com");
+                else if (app.includes("whatsapp")) action = () => window.open("https://web.whatsapp.com");
+                else if (app.includes("instagram")) action = () => window.open("https://www.instagram.com");
+                else if (app.includes("facebook")) action = () => window.open("https://www.facebook.com");
+                else {
+                    response = `I will search for ${app}`;
+                    action = () => window.open(`https://www.google.com/search?q=${app}`);
+                }
+            }
+
+            // SEARCH
+            else if (text.includes("search for") || text.includes("search")) {
+                const query = text.replace("search for", "").replace("search", "").trim();
+                response = `Searching Google for ${query}`;
+                action = () => window.open(`https://www.google.com/search?q=${query}`);
+            }
+
+            // PLAY MUSIC
+            else if (text.includes("play")) {
+                const song = text.replace("play", "").trim();
+                response = `Playing ${song} on YouTube`;
+                action = () => window.open(`https://www.youtube.com/results?search_query=${song}`);
+            }
+
+            // TIME & DATE
+            else if (text.includes("time")) {
+                const time = new Date().toLocaleTimeString();
+                response = `The current time is ${time}`;
+            }
+            else if (text.includes("date")) {
+                const date = new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+                response = `Today is ${date}`;
+            }
+
+            // MATH
+            else if (text.includes("calculate") || text.includes("plus") || text.includes("minus") || text.includes("*") || text.includes("/")) {
+                try {
+                    // Extract numbers and operators safely
+                    const mathStr = text.replace(/[^0-9+\-*/.]/g, ''); 
+                    if(mathStr) {
+                        const result = eval(mathStr); // Simple eval for demo
+                        response = `The answer is ${result}`;
+                    } else {
+                        response = "I couldn't understand the calculation.";
+                    }
+                } catch (e) {
+                    response = "Sorry, I am bad at math.";
+                }
+            }
+
+            // SYSTEM (Simulation)
+            else if (text.includes("battery")) {
+                if ('getBattery' in navigator) {
+                    navigator.getBattery().then(function(battery) {
+                        const level = Math.round(battery.level * 100);
+                        speak(`Your battery is at ${level} percent`);
+                        addChat(`Your battery is at ${level}%`, 'sara');
+                    });
+                    return; // Return early as battery is async
+                } else {
+                    response = "I cannot read battery levels on this device.";
+                }
+            }
+            else if (text.includes("wifi") || text.includes("bluetooth") || text.includes("flashlight")) {
+                response = "I cannot control hardware settings from the browser due to security restrictions.";
+            }
+
+            // DEFAULT
+            else {
+                response = "I'm not sure how to help with that yet, but I can search it for you.";
+                action = () => window.open(`https://www.google.com/search?q=${text}`);
+            }
+
+            // EXECUTE
+            if (response) {
+                speak(response);
+                addChat(response, 'sara');
+            }
+            if (action) {
+                setTimeout(action, 1500); // Wait for speech to start
+            }
+        }
+
+        // --- UTILS ---
+        function speak(text) {
+            if (synth.speaking) synth.cancel();
+            
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.pitch = config.voicePitch;
+            utterance.rate = config.voiceRate;
+            
+            // Try to find a female voice (Google US English or Hindi)
+            const voices = synth.getVoices();
+            const preferredVoice = voices.find(v => v.name.includes("Google US English") || v.name.includes("Female"));
+            if (preferredVoice) utterance.voice = preferredVoice;
+
+            synth.speak(utterance);
+        }
+
+        function addChat(text, sender) {
+            const div = document.createElement('div');
+            div.className = `msg ${sender}`;
+            div.innerText = text;
+            chatBox.prepend(div);
+        }
+
+        // --- ON LOAD ---
+        window.onload = () => {
+            // Pre-load voices
+            window.speechSynthesis.getVoices();
+        };
+
+    </script>
+</body>
+</html>
